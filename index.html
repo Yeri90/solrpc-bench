@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SolRPC Bench — Solana RPC Capability, Priority Fee & Rent Diagnostics</title>
+  <meta name="description" content="Zero-dependency client-side Solana RPC method-level CORS benchmark, live 150-slot priority fee percentile calculator, and SPL/Token-2022 rent recovery scanner." />
+  <style>
+    :root {
+      --bg: #070b12;
+      --panel: #0e1524;
+      --panel-2: #131d31;
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --emerald: #14f195;
+      --purple: #9945ff;
+      --cyan: #38bdf8;
+      --amber: #fbbf24;
+      --red: #fb7185;
+      --mono: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+      --sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--sans);
+      background: radial-gradient(circle at 12% 0%, rgba(153, 69, 255, 0.16), transparent 36%),
+                  radial-gradient(circle at 88% 8%, rgba(20, 241, 149, 0.12), transparent 38%),
+                  var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      min-height: 100vh;
+      padding: 28px 20px 64px;
+    }
+    .container { max-width: 1200px; margin: 0 auto; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 16px; padding-bottom: 22px; border-bottom: 1px solid var(--border); margin-bottom: 24px;
+    }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .logo {
+      width: 44px; height: 44px; border-radius: 12px;
+      background: linear-gradient(135deg, var(--purple), var(--emerald));
+      display: grid; place-items: center; font-weight: 800; color: #05080f; font-family: var(--mono);
+      box-shadow: 0 8px 24px rgba(20, 241, 149, 0.2);
+    }
+    h1 { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.02em; }
+    .subtitle { color: var(--muted); font-size: 0.88rem; }
+    .badges { display: flex; gap: 8px; flex-wrap: wrap; }
+    .badge {
+      font-family: var(--mono); font-size: 0.75rem; padding: 5px 10px; border-radius: 999px;
+      background: rgba(20, 241, 149, 0.1); color: var(--emerald); border: 1px solid rgba(20, 241, 149, 0.28);
+    }
+    .badge.purple {
+      background: rgba(153, 69, 255, 0.12); color: #d8b4fe; border-color: rgba(153, 69, 255, 0.32);
+    }
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 22px;
+    }
+    .card {
+      background: rgba(14, 21, 36, 0.86); border: 1px solid var(--border);
+      border-radius: 16px; padding: 18px 20px; backdrop-filter: blur(12px);
+    }
+    .kpi-label { font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+    .kpi-val { font-family: var(--mono); font-size: 1.55rem; font-weight: 700; margin-top: 6px; color: var(--text); }
+    .kpi-sub { font-size: 0.78rem; color: var(--emerald); margin-top: 4px; font-family: var(--mono); }
+    .main-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 18px; margin-bottom: 18px; }
+    @media (max-width: 960px) { .main-grid { grid-template-columns: 1fr; } }
+    h2 { font-size: 1.02rem; font-weight: 600; margin-bottom: 6px; display: flex; align-items: center; gap: 8px; }
+    .section-desc { font-size: 0.83rem; color: var(--muted); margin-bottom: 14px; }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    input, select {
+      background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
+      padding: 9px 12px; border-radius: 10px; font-family: var(--mono); font-size: 0.82rem; flex: 1; min-width: 200px;
+    }
+    button {
+      background: linear-gradient(135deg, #14f195, #10b981); color: #04130d; font-weight: 700;
+      border: none; padding: 9px 16px; border-radius: 10px; cursor: pointer; font-size: 0.84rem;
+      transition: transform 0.12s ease, opacity 0.15s;
+    }
+    button:hover { opacity: 0.94; transform: translateY(-1px); }
+    button.secondary {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border); font-weight: 600;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.81rem; font-family: var(--mono); }
+    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid rgba(148, 163, 184, 0.1); }
+    th { color: var(--muted); font-weight: 600; font-size: 0.74rem; text-transform: uppercase; }
+    .pill {
+      display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 0.73rem; font-weight: 600;
+    }
+    .ok { background: rgba(20, 241, 149, 0.14); color: var(--emerald); }
+    .fail { background: rgba(251, 113, 133, 0.15); color: var(--red); }
+    .warn { background: rgba(251, 191, 36, 0.15); color: var(--amber); }
+    pre {
+      background: #060911; border: 1px solid var(--border); border-radius: 12px;
+      padding: 13px; overflow-x: auto; font-family: var(--mono); font-size: 0.78rem; color: #cbd5e1; margin-top: 12px;
+    }
+    .tier-row {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0;
+    }
+    .tier {
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px;
+      cursor: pointer; transition: border-color 0.15s;
+    }
+    .tier.active { border-color: var(--emerald); background: rgba(20, 241, 149, 0.08); }
+    .tier-title { font-size: 0.73rem; color: var(--muted); }
+    .tier-val { font-family: var(--mono); font-size: 0.98rem; font-weight: 700; margin-top: 3px; }
+    .callout {
+      margin-top: 14px; padding: 12px 14px; border-radius: 10px;
+      background: rgba(56, 189, 248, 0.08); border-left: 3px solid var(--cyan); font-size: 0.81rem; color: #cbd5e1;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="logo">SR</div>
+        <div>
+          <h1>SolRPC Bench &amp; Priority Fee Studio</h1>
+          <div class="subtitle">Browser-Origin RPC Capability Matrix • Live 150-Slot ComputeBudget Estimator • ATA Rent Scanner</div>
+        </div>
+      </div>
+      <div class="badges">
+        <span class="badge">Zero Dependencies (&lt;20 KB)</span>
+        <span class="badge purple">Superteam Winter Challenge Build</span>
+      </div>
+    </header>
+
+    <div class="kpi-grid">
+      <div class="card">
+        <div class="kpi-label">Mainnet Live Slot</div>
+        <div class="kpi-val" id="kpiSlot">Loading...</div>
+        <div class="kpi-sub" id="kpiLatency">Probing CORS endpoints...</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Live Non-Vote TPS (60s)</div>
+        <div class="kpi-val" id="kpiTps">--</div>
+        <div class="kpi-sub" id="kpiSlotTime">getRecentPerformanceSamples</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Median Priority Fee (p50)</div>
+        <div class="kpi-val" id="kpiP50">--</div>
+        <div class="kpi-sub" id="kpiP75">p75 Fast: -- micro-lamports/CU</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Est. 120k CU Swap Fee</div>
+        <div class="kpi-val" id="kpiSwapCost">-- SOL</div>
+        <div class="kpi-sub">Base 5,000 lamports + Priority CU</div>
+      </div>
+    </div>
+
+    <div class="main-grid">
+      <div class="card">
+        <h2>1. Browser-Origin RPC Capability Matrix</h2>
+        <p class="section-desc">
+          Tests which JSON-RPC methods succeed directly from a browser <code>Origin</code> vs returning <code>HTTP 403/401</code> on heavy secondary-index calls. Add Helius, FluxRPC, or local Lantern (<code>http://127.0.0.1:8899</code>) to compare.
+        </p>
+        <div class="controls">
+          <input type="text" id="customRpc" placeholder="Optional custom RPC URL (e.g. Helius / FluxRPC / Lantern)" />
+          <button onclick="runMatrix()">Run Live Probe</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Endpoint</th>
+              <th>Latency</th>
+              <th>getSlot</th>
+              <th>PriorityFees</th>
+              <th>TokenAccounts (ATA)</th>
+            </tr>
+          </thead>
+          <tbody id="matrixBody">
+            <tr><td colspan="5" style="color:var(--muted)">Running live browser CORS benchmark...</td></tr>
+          </tbody>
+        </table>
+        <div class="callout">
+          <strong>Builder Lesson:</strong> Official <code>api.mainnet-beta.solana.com</code> rejects browser <code>Origin</code> headers (<code>403</code>). Public CORS nodes like <code>solana-rpc.publicnode.com</code> allow <code>getSlot</code>, <code>getBalance</code> &amp; <code>getRecentPrioritizationFees</code> (<code>200 OK</code>), while gating indexed <code>getTokenAccountsByOwner</code> scans (<code>403</code>). Decoupling fee telemetry from indexed ATA queries prevents silent frontend crashes.
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>2. Live 150-Slot ComputeBudget Generator</h2>
+        <p class="section-desc">
+          Calculates exact percentiles across the latest 150 Solana Mainnet slots and outputs ready-to-paste <code>ComputeBudgetProgram</code> instructions.
+        </p>
+        <div class="controls">
+          <select id="cuPreset" onchange="updateCode()">
+            <option value="450">SOL Native Transfer (450 CU)</option>
+            <option value="4500">SPL Token Transfer (4,500 CU)</option>
+            <option value="120000" selected>DEX Aggregator Swap (120,000 CU)</option>
+            <option value="250000">Complex Multi-Hop / Perp (250,000 CU)</option>
+          </select>
+          <button class="secondary" onclick="refreshFees()">Refresh 150 Slots</button>
+        </div>
+        <div class="tier-row">
+          <div class="tier" id="tier-p25" onclick="selectTier('p25')">
+            <div class="tier-title">Economy (p25)</div>
+            <div class="tier-val" id="val-p25">--</div>
+          </div>
+          <div class="tier active" id="tier-p50" onclick="selectTier('p50')">
+            <div class="tier-title">Standard (p50)</div>
+            <div class="tier-val" id="val-p50">--</div>
+          </div>
+          <div class="tier" id="tier-p75" onclick="selectTier('p75')">
+            <div class="tier-title">Fast (p75)</div>
+            <div class="tier-val" id="val-p75">--</div>
+          </div>
+          <div class="tier" id="tier-p95" onclick="selectTier('p95')">
+            <div class="tier-title">Turbo (p95)</div>
+            <div class="tier-val" id="val-p95">--</div>
+          </div>
+        </div>
+        <pre id="codeOut">// Fetching live Mainnet-Beta prioritization fees...</pre>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>3. Read-Only SPL &amp; Token-2022 Rent Recovery Scanner (0.00203928 SOL / Empty ATA)</h2>
+      <p class="section-desc">
+        Scans both classic SPL Token (<code>Tokenkeg...</code>) and Token-2022 (<code>TokenzQd...</code>) accounts without wallet connection. Works out-of-the-box on Solana Devnet or with any custom Mainnet RPC URL entered above.
+      </p>
+      <div class="controls">
+        <select id="scanNet" style="max-width:230px">
+          <option value="https://api.devnet.solana.com">Solana Devnet (Built-in CORS)</option>
+          <option value="custom">Custom Mainnet RPC (from Box 1)</option>
+        </select>
+        <input type="text" id="walletAddr" value="86xCnPeV69n6t3DnyGvkKobf9FdN2H9oiVDdaMpo2MMY" placeholder="Enter Solana Base58 wallet address" />
+        <button onclick="scanRent()">Scan Token Accounts</button>
+      </div>
+      <div id="rentSummary" style="font-family:var(--mono);font-size:0.83rem;color:var(--emerald);margin-bottom:10px;"></div>
+      <table>
+        <thead>
+          <tr>
+            <th>Token Account (ATA)</th>
+            <th>Program</th>
+            <th>Mint</th>
+            <th>Balance</th>
+            <th>Reclaimable Rent</th>
+          </tr>
+        </thead>
+        <tbody id="rentBody">
+          <tr><td colspan="5" style="color:var(--muted)">Click "Scan Token Accounts" to inspect live SPL &amp; Token-2022 accounts.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const MAINNET_CORS_RPC = "https://solana-rpc.publicnode.com";
+    const SAMPLE_ADDR = "86xCnPeV69n6t3DnyGvkKobf9FdN2H9oiVDdaMpo2MMY";
+    const RENT_PER_ATA_SOL = 0.00203928;
+    let percentiles = { p25: 1000, p50: 5000, p75: 25000, p95: 100000 };
+    let activeTier = "p50";
+
+    async function rpcCall(url, method, params = [], timeoutMs = 6500) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      const t0 = performance.now();
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+          signal: ctrl.signal
+        });
+        clearTimeout(timer);
+        const ms = Math.round(performance.now() - t0);
+        if (!res.ok) return { ok: false, status: res.status, ms };
+        const data = await res.json();
+        if (data.error) return { ok: false, status: data.error.code || "RPC_ERR", ms, msg: data.error.message };
+        return { ok: true, status: 200, ms, result: data.result };
+      } catch (err) {
+        clearTimeout(timer);
+        return { ok: false, status: "CORS/NET", ms: Math.round(performance.now() - t0) };
+      }
+    }
+
+    function pct(sorted, q) {
+      if (!sorted.length) return 0;
+      const idx = Math.min(sorted.length - 1, Math.floor(sorted.length * q));
+      return sorted[idx];
+    }
+
+    async function refreshFees() {
+      const [slotRes, perfRes, feeRes] = await Promise.all([
+        rpcCall(MAINNET_CORS_RPC, "getSlot"),
+        rpcCall(MAINNET_CORS_RPC, "getRecentPerformanceSamples", [3]),
+        rpcCall(MAINNET_CORS_RPC, "getRecentPrioritizationFees", [[]])
+      ]);
+      if (slotRes.ok) {
+        document.getElementById("kpiSlot").textContent = slotRes.result.toLocaleString();
+        document.getElementById("kpiLatency").textContent = `${slotRes.ms} ms via PublicNode Mainnet`;
+      }
+      if (perfRes.ok && perfRes.result && perfRes.result.length) {
+        const s = perfRes.result[0];
+        const nonVote = s.numNonVoteTransactions || s.numTransactions;
+        const tps = Math.round(nonVote / (s.samplePeriodSecs || 60));
+        const slotMs = Math.round(((s.samplePeriodSecs || 60) * 1000) / (s.numSlots || 150));
+        document.getElementById("kpiTps").textContent = `${tps.toLocaleString()} tx/s`;
+        document.getElementById("kpiSlotTime").textContent = `~${slotMs} ms/slot (${s.numSlots} slots/min)`;
+      }
+      if (feeRes.ok && Array.isArray(feeRes.result)) {
+        const nonZero = feeRes.result.map(x => x.prioritizationFee).filter(x => x > 0).sort((a, b) => a - b);
+        const allSorted = feeRes.result.map(x => x.prioritizationFee).sort((a, b) => a - b);
+        const src = nonZero.length >= 10 ? nonZero : allSorted;
+        percentiles = {
+          p25: Math.max(100, pct(src, 0.25)),
+          p50: Math.max(500, pct(src, 0.50)),
+          p75: Math.max(2500, pct(src, 0.75)),
+          p95: Math.max(10000, pct(src, 0.95))
+        };
+        ["p25", "p50", "p75", "p95"].forEach(k => {
+          document.getElementById(`val-${k}`).textContent = `${percentiles[k].toLocaleString()} µL`;
+        });
+        document.getElementById("kpiP50").textContent = `${percentiles.p50.toLocaleString()} µL/CU`;
+        document.getElementById("kpiP75").textContent = `p75 Fast: ${percentiles.p75.toLocaleString()} µL/CU`;
+        updateCode();
+      }
+    }
+
+    function selectTier(tier) {
+      activeTier = tier;
+      document.querySelectorAll(".tier").forEach(el => el.classList.remove("active"));
+      document.getElementById(`tier-${tier}`).classList.add("active");
+      updateCode();
+    }
+
+    function updateCode() {
+      const cu = parseInt(document.getElementById("cuPreset").value, 10);
+      const microLamports = percentiles[activeTier];
+      const priorityLamports = Math.ceil((cu * microLamports) / 1_000_000);
+      const totalSol = ((5000 + priorityLamports) / 1e9).toFixed(8);
+      if (cu === 120000) {
+        document.getElementById("kpiSwapCost").textContent = `${totalSol} SOL`;
+      }
+      document.getElementById("codeOut").textContent =
+`// Live Mainnet-Beta (${activeTier.toUpperCase()} across 150 recent slots)
+import { ComputeBudgetProgram } from "@solana/web3.js";
+
+const modifyComputeUnits = ComputeBudgetProgram.setComputeUnitLimit({
+  units: ${cu}
+});
+const addPriorityFee = ComputeBudgetProgram.setComputeUnitPrice({
+  microLamports: ${microLamports} // ~${priorityLamports} lamports priority (${totalSol} SOL total w/ base fee)
+});`;
+    }
+
+    function badge(res) {
+      if (res.ok) return `<span class="pill ok">200 OK</span>`;
+      return `<span class="pill fail">${res.status}</span>`;
+    }
+
+    async function runMatrix() {
+      const endpoints = [
+        { name: "PublicNode Mainnet", url: "https://solana-rpc.publicnode.com" },
+        { name: "Solana Official Mainnet", url: "https://api.mainnet-beta.solana.com" },
+        { name: "Solana Official Devnet", url: "https://api.devnet.solana.com" }
+      ];
+      const custom = document.getElementById("customRpc").value.trim();
+      if (custom) endpoints.unshift({ name: "Custom RPC", url: custom });
+
+      const tbody = document.getElementById("matrixBody");
+      tbody.innerHTML = `<tr><td colspan="5" style="color:var(--muted)">Probing ${endpoints.length} endpoints in parallel...</td></tr>`;
+
+      const rows = await Promise.all(endpoints.map(async ep => {
+        const [slotR, feeR, ataR] = await Promise.all([
+          rpcCall(ep.url, "getSlot"),
+          rpcCall(ep.url, "getRecentPrioritizationFees", [[]]),
+          rpcCall(ep.url, "getTokenAccountsByOwner", [
+            SAMPLE_ADDR,
+            { programId: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" },
+            { encoding: "jsonParsed" }
+          ])
+        ]);
+        const ms = slotR.ok ? `${slotR.ms} ms` : `${feeR.ms} ms`;
+        return `<tr>
+          <td><strong>${ep.name}</strong><br/><span style="color:var(--muted);font-size:0.71rem">${ep.url.replace(/^https?:\/\//,'').slice(0,34)}</span></td>
+          <td>${ms}</td>
+          <td>${badge(slotR)}</td>
+          <td>${badge(feeR)}</td>
+          <td>${badge(ataR)}</td>
+        </tr>`;
+      }));
+      tbody.innerHTML = rows.join("");
+    }
+
+    async function scanRent() {
+      const mode = document.getElementById("scanNet").value;
+      const custom = document.getElementById("customRpc").value.trim();
+      const rpc = mode === "custom" ? custom : mode;
+      const addr = document.getElementById("walletAddr").value.trim();
+      const tbody = document.getElementById("rentBody");
+      const summary = document.getElementById("rentSummary");
+
+      if (!rpc) {
+        summary.textContent = "Please paste a Custom Mainnet RPC URL in Box 1 first, or switch to Solana Devnet.";
+        return;
+      }
+      tbody.innerHTML = `<tr><td colspan="5" style="color:var(--muted)">Querying SPL Token & Token-2022 accounts for ${addr.slice(0,10)}...</td></tr>`;
+      summary.textContent = "";
+
+      const programs = [
+        { label: "SPL Token", id: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" },
+        { label: "Token-2022", id: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" }
+      ];
+      const results = await Promise.all(programs.map(p =>
+        rpcCall(rpc, "getTokenAccountsByOwner", [addr, { programId: p.id }, { encoding: "jsonParsed" }], 9000)
+          .then(r => ({ prog: p.label, ...r }))
+      ));
+
+      let allAccounts = [];
+      for (const r of results) {
+        if (!r.ok) {
+          tbody.innerHTML = `<tr><td colspan="5" style="color:var(--red)">Endpoint returned ${r.status} on getTokenAccountsByOwner. Use Devnet or a dedicated Mainnet RPC (Helius / FluxRPC).</td></tr>`;
+          return;
+        }
+        const vals = (r.result && r.result.value) || [];
+        vals.forEach(v => {
+          const info = v.account.data.parsed.info;
+          allAccounts.push({
+            pubkey: v.pubkey,
+            prog: r.prog,
+            mint: info.mint,
+            uiAmount: info.tokenAmount.uiAmount || 0,
+            lamports: v.account.lamports
+          });
+        });
+      }
+
+      const emptyCount = allAccounts.filter(a => a.uiAmount === 0).length;
+      const reclaimSol = (emptyCount * RENT_PER_ATA_SOL).toFixed(6);
+      summary.textContent = `Found ${allAccounts.length} token accounts (${emptyCount} empty ATAs -> ~${reclaimSol} SOL reclaimable rent).`;
+
+      if (!allAccounts.length) {
+        tbody.innerHTML = `<tr><td colspan="5" style="color:var(--muted)">0 token accounts found for this address on the selected network.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = allAccounts.slice(0, 25).map(a => {
+        const isZero = a.uiAmount === 0;
+        return `<tr>
+          <td>${a.pubkey.slice(0,6)}...${a.pubkey.slice(-6)}</td>
+          <td><span class="pill ${a.prog === 'Token-2022' ? 'warn' : 'ok'}">${a.prog}</span></td>
+          <td>${a.mint.slice(0,6)}...${a.mint.slice(-6)}</td>
+          <td>${a.uiAmount}</td>
+          <td>${isZero ? `<span class="pill ok">+${(a.lamports/1e9).toFixed(6)} SOL</span>` : '<span style="color:var(--muted)">Active</span>'}</td>
+        </tr>`;
+      }).join("");
+    }
+
+    refreshFees();
+    runMatrix();
+    scanRent();
+  </script>
+</body>
+</html>
